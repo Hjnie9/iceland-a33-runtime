@@ -1,0 +1,29 @@
+name: Build macOS components
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - build.py
+      - .github/workflows/runtime.yml
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile and verify open-source arm64e modules
+        run: python3 build.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: macos-arm64e
+          path: runtime.tar.gz
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
