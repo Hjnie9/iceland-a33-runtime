@@ -1,0 +1,40 @@
+name: Build the upstream macOS service helper
+on:
+  push:
+    branches: [iceland-service-helper]
+    paths: [.github/workflows/service-helper.yml]
+permissions:
+  contents: read
+jobs:
+  helper:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Check out the pinned public sources
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: UniXNU/UniXNU
+          ref: 46e733132a52b16fb92f12802cfbe244814e6f2b
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/absent-service
+      - name: Compile and verify the official standalone helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 46e733132a52b16fb92f12802cfbe244814e6f2b
+          echo "6fff0c7dd09bd165fed370939fbeb1878342a5c51419a1fe8be43587b0e55bbb  scripts/absent-service/build.py" | shasum -a 256 -c -
+          echo "75c4333bcac915a6b0efda296347a6b7c3437382575f3af3cdd73aec1cb2df3e  scripts/absent-service/absentd.c" | shasum -a 256 -c -
+          python3 scripts/absent-service/build.py output macos27
+          codesign --verify --strict output/bin/unixnu-absentd
+          lipo -verify_arch arm64e output/bin/unixnu-absentd
+          mkdir output/sources
+          cp scripts/absent-service/{absentd.c,build.py} output/sources/
+          for f in LICENSE*; do if test -f "$f"; then cp "$f" output/sources/; fi; done
+          cat output/report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: official-service-helper
+          path: output/
+          if-no-files-found: error
+          retention-days: 2
