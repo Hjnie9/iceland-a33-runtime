@@ -27,7 +27,7 @@ jobs:
           echo "75c4333bcac915a6b0efda296347a6b7c3437382575f3af3cdd73aec1cb2df3e  scripts/absent-service/absentd.c" | shasum -a 256 -c -
           python3 scripts/absent-service/build.py output macos27
           codesign --verify --strict output/bin/unixnu-absentd
-          lipo -verify_arch arm64e output/bin/unixnu-absentd
+          lipo output/bin/unixnu-absentd -verify_arch arm64e
           mkdir output/sources
           cp scripts/absent-service/{absentd.c,build.py} output/sources/
           for f in LICENSE*; do if test -f "$f"; then cp "$f" output/sources/; fi; done
