@@ -17,6 +17,8 @@ fetch_tree() {
 }
 fetch_tree UniXNU-iceland zhangxucheng018/UniXNU-iceland ed9dc17c91cfc994d755c8bc76c2de70aed3c20d
 fetch_tree UniXNU zhangxucheng018/UniXNU 2214536fd8e1ce0eb3e9ba71b18be9fe21adfca0
+# The author's core predates the four scheduling headers required by the board.
+fetch_tree GopFramebuffer UniXNU/GopFramebuffer 53f49cd506aa8e07adcfda22a620a2c70671e5b6
 # Public SoC compatibility build. The device feed names a local-only checkout.
 fetch_tree UniXNU-sm8850-common KMUIPRO/UniXNU-sm8850-common 6eb6d2e5fa6d14778b44339929d28471a51eef1b
 fetch_tree UniXNU-sheng UniXNU/UniXNU-sheng 57c106525f340cb869d4f6f98501bc7a1fcbc054
@@ -61,7 +63,7 @@ text,count=re.subn(r'^CONFIG_XNU_OWNER_DATA_VOLUME_UUID=.*$',value,path.read_tex
 assert count==1
 path.write_text(text)
 PY
-./unixnu build kernel -D ../UniXNU-iceland --uefi ../uefi-iceland --skip-prelink -j "$(sysctl -n hw.ncpu)"
+./unixnu build kernel -D ../UniXNU-iceland --uefi ../uefi-iceland --local-module "GopFramebuffer=$PWD/../GopFramebuffer" --skip-prelink -j "$(sysctl -n hw.ncpu)"
 """
 report=r"""set -eu
 out=checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos
@@ -126,6 +128,21 @@ if __name__ == '__main__':
     subprocess.run(['bash', '-c', fetch], check=True)
     stage_inputs()
     build = subprocess.run(['bash', '-c', host])
+    if build.returncode:
+        # Ask the unmodified last recipe for an independent compiler diagnostic
+        # when an earlier archive fails. Preserve the original failing status.
+        subprocess.run(['bash', '-c', r"""
+            set -eu
+            d="$PWD/checkouts/UniXNU-iceland"
+            export ICELAND_GPU_FW_DIR="$PWD/inputs/gpu-fw"
+            export CCC_OVERRIDE_OPTIONS='#x-Wno-unused-but-set-global +-Wno-error=unknown-warning-option'
+            export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
+            cd checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/tree
+            if test -f ../logs/archive-11-build-iceland-legacy-display.log && ! test -f ../logs/archive-12-build-iceland-adreno840.log; then
+                echo "Independent GPU build"
+                python3 scripts/build-iceland-adreno840.py --device "$d"
+            fi
+        """])
     result = subprocess.run(['bash', '-c', report], stdout=subprocess.PIPE)
     print(result.stdout.decode(errors='replace'), flush=True)
     preserve(build,result)
