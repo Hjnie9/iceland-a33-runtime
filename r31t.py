@@ -1,4 +1,4 @@
-"""R31T. Build upstream OPD2513 devices with the stock inputs supplied by Actions."""
+"""R31T-SMMU. Rebuild with the CPU affinity fix and the arm64e kernel callback ABI."""
 from pathlib import Path
 import hashlib
 import json
@@ -46,7 +46,16 @@ git -C UniXNU/drivers/Adreno740 fetch -q --no-tags --depth=1 https://github.com/
 git -C UniXNU/drivers/Adreno740 checkout -q --detach FETCH_HEAD
 git -C UniXNU config --local submodule.drivers/Adreno740.update none
 test "$(git -C UniXNU/drivers/Adreno740 rev-parse HEAD)" = a8a41de8c65c903887083ad7e02ef2b69ab8cbde
-grep -F nudgePreemptYield UniXNU/drivers/Adreno740/NativeAdrenoRing.h"""
+grep -F nudgePreemptYield UniXNU/drivers/Adreno740/NativeAdrenoRing.h
+cd UniXNU-iceland
+git apply --index ../../r31t-smmu-abi.patch
+cp ../../iceland-smp-affinity2.patch patches/xnu-12377/
+echo iceland-smp-affinity2.patch >> patches/xnu-12377/series
+git add -- patches/xnu-12377/iceland-smp-affinity2.patch patches/xnu-12377/series
+test "$(git diff --cached --name-only | wc -l | tr -d ' ')" = 3
+echo '049f30baecb315327ccd3224d0b8e2389dd8ad1b5ebb04e1d08e7c09f4227611  package/build-iceland-adreno840.py' | shasum -a 256 -c -
+echo '11040e876736434bf14fad1f70771d60b611decf5601b91b136784c74be53254  patches/xnu-12377/iceland-smp-affinity2.patch' | shasum -a 256 -c -
+git diff --cached --stat"""
 host=r"""set -euo pipefail
 if test -d /Applications/Xcode_26.6.app; then
   export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
@@ -93,7 +102,7 @@ chmod +x ../../recipe-bin/python3
 export PATH="$PWD/../../recipe-bin:$PATH"
 ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
 # Import only the single line generated locally by upstream runtime.bind_seed.
-# The original seed is not a runner input. No edits to the device source tree.
+# The original seed is not a runner input.
 python3 - <<'PY'
 from pathlib import Path
 import re
@@ -118,7 +127,9 @@ if test -d "$out/logs"; then
   find "$out/tree/build" -name '*.o' | wc -l
   find "$out/tree/build" -name 'lib*.a' | head -n 30
 fi
-git -C checkouts/UniXNU-iceland diff --exit-code --stat HEAD
+# The two intentional build fixes were staged before defconfig.
+git -C checkouts/UniXNU-iceland diff --exit-code --stat
+test "$(git -C checkouts/UniXNU-iceland diff --cached --name-only | wc -l | tr -d ' ')" = 3
 test "$(git -C checkouts/UniXNU/drivers/ArmCpu rev-parse HEAD)" = 60d4145b8f8816ecc006362189d57dea6afe65ab
 test "$(git -C checkouts/UniXNU/drivers/Adreno740 rev-parse HEAD)" = a8a41de8c65c903887083ad7e02ef2b69ab8cbde
 test "$(git -C checkouts/UniXNU-sheng/drivers/Ath12kWifi rev-parse HEAD)" = f087c7ddac07e945f20d199dbaf6c95c6db3346a"""

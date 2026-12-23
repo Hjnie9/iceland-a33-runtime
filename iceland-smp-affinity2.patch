@@ -1,0 +1,17 @@
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -148,3 +148,3 @@
+ #if HAS_CLUSTER || defined(BCM2837)
+-	and		x0, x15, #0xFFFF					// CPU number in Affinity0, cluster ID in Affinity1 (SM8850P numbers the prime cores in Affinity1)
++	and		x0, x15, #0xFFFFFF				// Retain Affinity2: SM8850P prime CPU IDs are 0x10000 and 0x10100
+ #else
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -1474,6 +1474,6 @@
+ ml_get_cpu_number(uint32_t phys_id)
+ {
+-	phys_id &= MPIDR_AFF1_MASK | MPIDR_AFF0_MASK;
++	phys_id &= MPIDR_AFF2_MASK | MPIDR_AFF1_MASK | MPIDR_AFF0_MASK;
+ 
+ 	for (unsigned i = 0; i < topology_info.num_cpus; i++) {
+ 		if (topology_info.cpus[i].phys_id == phys_id) {

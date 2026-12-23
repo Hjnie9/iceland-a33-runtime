@@ -1,0 +1,15 @@
+diff --git a/package/build-iceland-adreno840.py b/package/build-iceland-adreno840.py
+--- a/package/build-iceland-adreno840.py
++++ b/package/build-iceland-adreno840.py
+@@ -281,7 +281,10 @@
+     ]
+     for src in c_sources:
+         dst = objs_dir / (src.stem + '.o')
+-        compile_c(src, dst)
++        # The shared SMMU code calls arm64e kernel callbacks supplied by Iris and Adreno.
++        # Use the kernel's typed function pointer ABI in all SMMU translation units.
++        smmu_flags = ('-fptrauth-function-pointer-type-discrimination',) if src.parent == smmu_dir else ()
++        compile_c(src, dst, smmu_flags)
+         objects.append(dst)
+ 
+     # 3. Compile upstream UniXNU Adreno740 runtime + A8XX overrides + IcelandGpuPower
