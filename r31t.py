@@ -73,12 +73,21 @@ echo "Using $DEVELOPER_DIR"
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
 python3 -V
-for formula in llvm lld; do
-  test -d "$(brew --prefix "$formula")/bin" || brew install "$formula"
+# XNU is built with Xcode. Only host-side archive tools are needed from LLVM.
+# The Intel image has versioned LLVM. Never rebuild the full toolchain in CI.
+export HOMEBREW_NO_AUTO_UPDATE=1
+prefix="$(brew --prefix)"
+for llvm_bin in "$prefix"/opt/llvm*/bin; do
+  if test -x "$llvm_bin/llvm-objcopy" && test -x "$llvm_bin/llvm-nm"; then
+    export PATH="$PATH:$llvm_bin"
+    break
+  fi
 done
-for tool in ninja cmake unifdef; do
-  command -v "$tool" || brew install "$tool"
+for tool in ninja cmake llvm-objcopy llvm-nm; do
+  command -v "$tool"
 done
+command -v unifdef || brew install unifdef
+llvm-objcopy --version
 export ICELAND_ATH12K_OBJS_DIR="$PWD/inputs/ath12k"
 export ICELAND_GPU_FW_DIR="$PWD/inputs/gpu-fw"
 export ICELAND_MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
