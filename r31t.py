@@ -31,9 +31,15 @@ git -C UniXNU-sheng submodule update --init --depth 1 --jobs 4
 git -C UniXNU-sheng fetch -q --no-tags --depth=1 https://github.com/UniXNU/UniXNU-sheng.git a8809a761b5286da0d5fc698b43e1ea4090cfeaf
 git -C UniXNU-sheng show FETCH_HEAD:package/WifiScan.h > UniXNU-sheng/package/WifiScan.h
 test "$(git hash-object UniXNU-sheng/package/WifiScan.h)" = 2460cc0d64287b0bb3f35bec983c40b45aacd16a
+# Use the matching upstream ABI for the prebuilt driver objects and network adapter.
+git -C UniXNU-sheng/drivers/Ath12kWifi fetch -q --no-tags --depth=1 https://github.com/UniXNU/Ath12kWifi.git f087c7ddac07e945f20d199dbaf6c95c6db3346a
+git -C UniXNU-sheng/drivers/Ath12kWifi checkout -q --detach FETCH_HEAD
+git -C UniXNU-sheng config --local submodule.drivers/Ath12kWifi.update none
+grep '^#define NW_WIFI_SCAN_FREQUENCIES_MAX 32' UniXNU-sheng/drivers/Ath12kWifi/include/nw_abi.h
 # nudgePreemptYield is declared by the December upstream Adreno740 tree.
 git -C UniXNU/drivers/Adreno740 fetch -q --no-tags --depth=1 https://github.com/UniXNU/Adreno740.git 0bd6c5e4528833401bd635224862c3f111587866
 git -C UniXNU/drivers/Adreno740 checkout -q --detach FETCH_HEAD
+git -C UniXNU config --local submodule.drivers/Adreno740.update none
 test "$(git -C UniXNU/drivers/Adreno740 rev-parse HEAD)" = 0bd6c5e4528833401bd635224862c3f111587866
 grep -F nudgePreemptYield UniXNU/drivers/Adreno740/NativeAdrenoRing.h"""
 host=r"""set -euo pipefail
@@ -107,17 +113,19 @@ if test -d "$out/logs"; then
   find "$out/tree/build" -name '*.o' | wc -l
   find "$out/tree/build" -name 'lib*.a' | head -n 30
 fi
-git -C checkouts/UniXNU-iceland diff --exit-code --stat HEAD"""
+git -C checkouts/UniXNU-iceland diff --exit-code --stat HEAD
+test "$(git -C checkouts/UniXNU/drivers/Adreno740 rev-parse HEAD)" = 0bd6c5e4528833401bd635224862c3f111587866
+test "$(git -C checkouts/UniXNU-sheng/drivers/Ath12kWifi rev-parse HEAD)" = f087c7ddac07e945f20d199dbaf6c95c6db3346a"""
 
 def stage_inputs():
     inputs = Path('r31t-input.tar')
     raw=inputs.read_bytes()
-    assert hashlib.sha256(raw[:-72]).hexdigest() == 'eafc46d98bad6e41659cd6bb1ab5986cb338c3d20e08f1a9ebc3200af9d6d3b7'
+    assert hashlib.sha256(raw[:-72]).hexdigest() == '8c89bf4d3fc6a0392e424c54c1b9a0cf6a6c87a1fa56de6640a4281da270abff'
     Path('seed-setting').write_bytes(raw[-72:])
     inputs.write_bytes(raw[:-72])
     with tarfile.open(inputs) as src:
         items = src.getmembers()
-        assert len(items)==137
+        assert len(items)==134
         for item in items:
             assert item.isfile() and '..' not in Path(item.name).parts
             assert item.name.startswith(('inputs/', 'checkouts/UniXNU-sheng/drivers/QcomIris/deps/linux/drivers/media/platform/qcom/iris/'))
