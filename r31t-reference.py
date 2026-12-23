@@ -1,0 +1,139 @@
+"""R31T. Build upstream OPD2513 devices with the stock inputs supplied by Actions."""
+from pathlib import Path
+import hashlib
+import json
+import subprocess
+import tarfile
+
+fetch=r"""set -euo pipefail
+mkdir checkouts
+cd checkouts
+fetch_tree() {
+  git init -q "$1"
+  git -C "$1" fetch -q --depth=1 --no-tags "https://github.com/$2.git" "$3"
+  git -C "$1" checkout -q --detach FETCH_HEAD
+  test "$(git -C "$1" rev-parse HEAD)" = "$3"
+  echo "$1 $3"
+}
+fetch_tree UniXNU-iceland zhangxucheng018/UniXNU-iceland ed9dc17c91cfc994d755c8bc76c2de70aed3c20d
+fetch_tree UniXNU zhangxucheng018/UniXNU 2214536fd8e1ce0eb3e9ba71b18be9fe21adfca0
+# The author's core predates the four scheduling headers required by the board.
+fetch_tree GopFramebuffer UniXNU/GopFramebuffer 53f49cd506aa8e07adcfda22a620a2c70671e5b6
+# Public SoC compatibility build. The device feed names a local-only checkout.
+fetch_tree UniXNU-sm8850-common KMUIPRO/UniXNU-sm8850-common 6eb6d2e5fa6d14778b44339929d28471a51eef1b
+fetch_tree UniXNU-sheng UniXNU/UniXNU-sheng 57c106525f340cb869d4f6f98501bc7a1fcbc054
+fetch_tree uefi-iceland KMUIPRO/uefi-iceland 8af5865329ce3cb811192975bac5ffb09ed0efcc
+git -C UniXNU submodule update --init --recursive --depth 1 --jobs 4
+git -C UniXNU-sheng submodule update --init --depth 1 --jobs 4"""
+host=r"""set -euo pipefail
+if test -d /Applications/Xcode_26.6.app; then
+  export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+  echo "Using $DEVELOPER_DIR"
+elif test -d /Applications/Xcode_26.3.app; then
+  export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+fi
+xcodebuild -version
+xcrun --sdk iphoneos --show-sdk-version
+python3 -V
+for formula in llvm lld; do
+  test -d "$(brew --prefix "$formula")/bin" || brew install "$formula"
+done
+for tool in ninja cmake unifdef; do
+  command -v "$tool" || brew install "$tool"
+done
+export ICELAND_ATH12K_OBJS_DIR="$PWD/inputs/ath12k"
+export ICELAND_GPU_FW_DIR="$PWD/inputs/gpu-fw"
+export ICELAND_MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+export PYTHONDONTWRITEBYTECODE=1
+cd checkouts/UniXNU
+set -euo pipefail
+if ! xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/null >/dev/null 2>&1; then
+  # Only filter a diagnostic suppression that this Xcode driver cannot parse.
+  export CCC_OVERRIDE_OPTIONS='#x-Wno-unused-but-set-global +-Wno-error=unknown-warning-option'
+  xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/null
+fi
+./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
+./unixnu build kernel -D ../UniXNU-iceland --uefi ../uefi-iceland --local-module "GopFramebuffer=$PWD/../GopFramebuffer" --skip-prelink -j "$(sysctl -n hw.ncpu)"
+"""
+report=r"""set -eu
+out=checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos
+if test -d "$out/logs"; then
+  for f in "$out/logs"/*.log; do
+    test -f "$f" || continue
+    echo "== $(basename "$f")"
+    grep -m 3 -E 'error:|^FATAL:|^AssertionError|^Traceback' "$f" | cut -c1-360 || true
+    tail -n 4 "$f" | cut -c1-350
+  done
+  find "$out/tree/build" -name '*.o' | wc -l
+  find "$out/tree/build" -name 'lib*.a' | head -n 30
+fi
+git -C checkouts/UniXNU-iceland diff --exit-code --stat HEAD"""
+
+def stage_inputs():
+    inputs = Path('r31t-input.tar')
+    assert hashlib.sha256(inputs.read_bytes()).hexdigest() == 'eafc46d98bad6e41659cd6bb1ab5986cb338c3d20e08f1a9ebc3200af9d6d3b7'
+    with tarfile.open(inputs) as src:
+        items = src.getmembers()
+        assert len(items)==137
+        for item in items:
+            assert item.isfile() and '..' not in Path(item.name).parts
+            assert item.name.startswith(('inputs/', 'checkouts/UniXNU-sheng/drivers/QcomIris/deps/linux/drivers/media/platform/qcom/iris/'))
+            output=Path(item.name)
+            output.parent.mkdir(exist_ok=True,parents=True)
+            with output.open('xb') as f:
+                f.write(src.extractfile(item).read())
+    inputs.unlink()
+    print('Checked firmware and build inputs',flush=True)
+
+def preserve(build, result):
+    out = Path('checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos')
+    stage = Path('stages.txt')
+    stage.write_bytes(result.stdout)
+    # Only compiled upstream modules, their diagnostic output and native kernel.
+    # No seed, Apple kernelcache, provisioning material, checkout or firmware files.
+    members = [stage]
+    if out.is_dir():
+        members.extend(p for p in (out/'tree/build').rglob('*.a') if p.is_file() and not p.is_symlink())
+        members.extend(p for p in (out/'logs').glob('*.log') if p.is_file() and not p.is_symlink())
+        if build.returncode==0:
+            k=out/'kernel/kernel.macho'
+            assert k.is_file() and k.stat().st_size>1000000
+            members.append(k)
+        for m in ('startup.o.json','IOPlatformExpert.cpo.json'):
+            members.extend((out/'tree/build/xnu/ios-obj').rglob(m))
+    with tarfile.open('runtime.tar.gz','w:gz',compresslevel=2,dereference=True) as archive:
+        manifest={}
+        for p in members:
+            name=str(p.relative_to(out)) if p!=stage else p.name
+            manifest[name]=hashlib.sha256(p.read_bytes()).hexdigest()
+            archive.add(p,arcname=name,recursive=False)
+        Path('index.json').write_text(json.dumps({'build_exit':build.returncode, 'sha256':manifest},indent=2))
+        archive.add('index.json')
+    print('compiled files and logs:',len(members),flush=True)
+
+if __name__ == '__main__':
+    subprocess.run(['bash', '-c', fetch], check=True)
+    stage_inputs()
+    build = subprocess.run(['bash', '-c', host])
+    if build.returncode:
+        # Ask the unmodified last recipe for an independent compiler diagnostic
+        # when an earlier archive fails. Preserve the original failing status.
+        subprocess.run(['bash', '-c', r"""
+            set -eu
+            d="$PWD/checkouts/UniXNU-iceland"
+            export ICELAND_GPU_FW_DIR="$PWD/inputs/gpu-fw"
+            export CCC_OVERRIDE_OPTIONS='#x-Wno-unused-but-set-global +-Wno-error=unknown-warning-option'
+            export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
+            cd checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/tree
+            if test -f ../logs/archive-11-build-iceland-legacy-display.log && ! test -f ../logs/archive-12-build-iceland-adreno840.log; then
+                echo "Independent GPU build"
+                python3 scripts/build-iceland-adreno840.py --device "$d"
+            fi
+        """])
+    result = subprocess.run(['bash', '-c', report], stdout=subprocess.PIPE)
+    print(result.stdout.decode(errors='replace'), flush=True)
+    preserve(build,result)
+    if build.returncode:
+        raise SystemExit(build.returncode)
+    result.check_returncode()
+
