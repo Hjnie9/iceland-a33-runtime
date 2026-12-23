@@ -36,11 +36,16 @@ git -C UniXNU-sheng/drivers/Ath12kWifi fetch -q --no-tags --depth=1 https://gith
 git -C UniXNU-sheng/drivers/Ath12kWifi checkout -q --detach FETCH_HEAD
 git -C UniXNU-sheng config --local submodule.drivers/Ath12kWifi.update none
 grep '^#define NW_WIFI_SCAN_FREQUENCIES_MAX 32' UniXNU-sheng/drivers/Ath12kWifi/include/nw_abi.h
-# nudgePreemptYield is declared by the December upstream Adreno740 tree.
-git -C UniXNU/drivers/Adreno740 fetch -q --no-tags --depth=1 https://github.com/UniXNU/Adreno740.git 0bd6c5e4528833401bd635224862c3f111587866
+# The board uses ArmCpu's 56-byte sleep contract and implements the XNU sleep hook.
+git -C UniXNU/drivers/ArmCpu fetch -q --no-tags --depth=1 https://github.com/UniXNU/ArmCpu.git 60d4145b8f8816ecc006362189d57dea6afe65ab
+git -C UniXNU/drivers/ArmCpu checkout -q --detach FETCH_HEAD
+git -C UniXNU config --local submodule.drivers/ArmCpu.update none
+grep -F 'ARMCPU_SLEEP_BOARD_SIZE 56u' UniXNU/drivers/ArmCpu/ArmCpuSleep.h
+# Pin the last upstream Adreno with nudgePreemptYield before the Sheng-only sched hook.
+git -C UniXNU/drivers/Adreno740 fetch -q --no-tags --depth=1 https://github.com/UniXNU/Adreno740.git a8a41de8c65c903887083ad7e02ef2b69ab8cbde
 git -C UniXNU/drivers/Adreno740 checkout -q --detach FETCH_HEAD
 git -C UniXNU config --local submodule.drivers/Adreno740.update none
-test "$(git -C UniXNU/drivers/Adreno740 rev-parse HEAD)" = 0bd6c5e4528833401bd635224862c3f111587866
+test "$(git -C UniXNU/drivers/Adreno740 rev-parse HEAD)" = a8a41de8c65c903887083ad7e02ef2b69ab8cbde
 grep -F nudgePreemptYield UniXNU/drivers/Adreno740/NativeAdrenoRing.h"""
 host=r"""set -euo pipefail
 if test -d /Applications/Xcode_26.6.app; then
@@ -114,7 +119,8 @@ if test -d "$out/logs"; then
   find "$out/tree/build" -name 'lib*.a' | head -n 30
 fi
 git -C checkouts/UniXNU-iceland diff --exit-code --stat HEAD
-test "$(git -C checkouts/UniXNU/drivers/Adreno740 rev-parse HEAD)" = 0bd6c5e4528833401bd635224862c3f111587866
+test "$(git -C checkouts/UniXNU/drivers/ArmCpu rev-parse HEAD)" = 60d4145b8f8816ecc006362189d57dea6afe65ab
+test "$(git -C checkouts/UniXNU/drivers/Adreno740 rev-parse HEAD)" = a8a41de8c65c903887083ad7e02ef2b69ab8cbde
 test "$(git -C checkouts/UniXNU-sheng/drivers/Ath12kWifi rev-parse HEAD)" = f087c7ddac07e945f20d199dbaf6c95c6db3346a"""
 
 def stage_inputs():
