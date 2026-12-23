@@ -1,0 +1,34 @@
+name: R31T macOS additional runtime
+on:
+  push:
+    branches: ['test/r31t-native']
+    paths: ['.github/workflows/r31t-runtime.yml']
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - name: Build and verify the macOS helper from the same upstream revision
+        shell: bash
+        run: |
+          set -eu
+          ref=2214536fd8e1ce0eb3e9ba71b18be9fe21adfca0
+          git init -q core
+          git -C core fetch --depth=1 --no-tags https://github.com/zhangxucheng018/UniXNU.git "$ref"
+          git -C core checkout -q --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$ref"
+          for candidate in /Applications/Xcode_26.6.app /Applications/Xcode_26.3.app; do
+            if test -d "$candidate"; then export DEVELOPER_DIR="$candidate/Contents/Developer"; break; fi
+          done
+          xcodebuild -version
+          python3 core/scripts/absent-service/build.py out macos27
+          codesign --verify --strict out/bin/unixnu-absentd
+          tar -C out -czf runtime-extra.tar.gz bin/unixnu-absentd report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-runtime-r31t
+          path: runtime-extra.tar.gz
+          if-no-files-found: error
+          retention-days: 2
