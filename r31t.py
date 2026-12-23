@@ -66,7 +66,7 @@ echo 'ef3ecbe125eb0fc5ede40b965f79fe2a1294dfbd65eb25b610f24cc25f91455c  package/
 echo '11040e876736434bf14fad1f70771d60b611decf5601b91b136784c74be53254  patches/xnu-12377/iceland-smp-affinity2.patch' | shasum -a 256 -c -
 git diff --cached --stat"""
 host=r"""set -euo pipefail
-# Keep the same Xcode toolchain when cross-compiling arm64e on an Intel runner.
+# Match the Xcode toolchain used for the original R31T kernel.
 test -d /Applications/Xcode_26.6.app
 export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
 echo "Using $DEVELOPER_DIR"
