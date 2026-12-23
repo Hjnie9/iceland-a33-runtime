@@ -25,7 +25,17 @@ fetch_tree UniXNU-sm8850-common KMUIPRO/UniXNU-sm8850-common 6eb6d2e5fa6d14778b4
 fetch_tree UniXNU-sheng UniXNU/UniXNU-sheng 57c106525f340cb869d4f6f98501bc7a1fcbc054
 fetch_tree uefi-iceland KMUIPRO/uefi-iceland 8af5865329ce3cb811192975bac5ffb09ed0efcc
 git -C UniXNU submodule update --init --recursive --depth 1 --jobs 4
-git -C UniXNU-sheng submodule update --init --depth 1 --jobs 4"""
+git -C UniXNU-sheng submodule update --init --depth 1 --jobs 4
+# Use the last upstream scan layout that fits Iceland's request. The
+# current sheng version reads 128 records and trips the board's static_assert.
+git -C UniXNU-sheng fetch -q --no-tags --depth=1 https://github.com/UniXNU/UniXNU-sheng.git a8809a761b5286da0d5fc698b43e1ea4090cfeaf
+git -C UniXNU-sheng show FETCH_HEAD:package/WifiScan.h > UniXNU-sheng/package/WifiScan.h
+test "$(git hash-object UniXNU-sheng/package/WifiScan.h)" = 2460cc0d64287b0bb3f35bec983c40b45aacd16a
+# nudgePreemptYield is declared by the December upstream Adreno740 tree.
+git -C UniXNU/drivers/Adreno740 fetch -q --no-tags --depth=1 https://github.com/UniXNU/Adreno740.git 0bd6c5e4528833401bd635224862c3f111587866
+git -C UniXNU/drivers/Adreno740 checkout -q --detach FETCH_HEAD
+test "$(git -C UniXNU/drivers/Adreno740 rev-parse HEAD)" = 0bd6c5e4528833401bd635224862c3f111587866
+grep -F nudgePreemptYield UniXNU/drivers/Adreno740/NativeAdrenoRing.h"""
 host=r"""set -euo pipefail
 if test -d /Applications/Xcode_26.6.app; then
   export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
