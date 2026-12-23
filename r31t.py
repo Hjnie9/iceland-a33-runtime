@@ -49,6 +49,18 @@ if ! xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/
   xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/null
 fi
 ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
+# Import only the single line generated locally by upstream runtime.bind_seed.
+# The original seed is not a runner input. No edits to the device source tree.
+python3 - <<'PY'
+from pathlib import Path
+import re
+path=Path('out/iceland/macos-27.3-26C5035r/iceland_macos/.config')
+value=Path('../../seed-setting').read_text('ascii')
+assert re.fullmatch(r'CONFIG_XNU_OWNER_DATA_VOLUME_UUID="[0-9A-F-]{36}"', value)
+text,count=re.subn(r'^CONFIG_XNU_OWNER_DATA_VOLUME_UUID=.*$',value,path.read_text(),flags=re.M)
+assert count==1
+path.write_text(text)
+PY
 ./unixnu build kernel -D ../UniXNU-iceland --uefi ../uefi-iceland --skip-prelink -j "$(sysctl -n hw.ncpu)"
 """
 report=r"""set -eu
@@ -67,7 +79,10 @@ git -C checkouts/UniXNU-iceland diff --exit-code --stat HEAD"""
 
 def stage_inputs():
     inputs = Path('r31t-input.tar')
-    assert hashlib.sha256(inputs.read_bytes()).hexdigest() == 'eafc46d98bad6e41659cd6bb1ab5986cb338c3d20e08f1a9ebc3200af9d6d3b7'
+    raw=inputs.read_bytes()
+    assert hashlib.sha256(raw[:-72]).hexdigest() == 'eafc46d98bad6e41659cd6bb1ab5986cb338c3d20e08f1a9ebc3200af9d6d3b7'
+    Path('seed-setting').write_bytes(raw[-72:])
+    inputs.write_bytes(raw[:-72])
     with tarfile.open(inputs) as src:
         items = src.getmembers()
         assert len(items)==137
