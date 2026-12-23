@@ -37,6 +37,11 @@ for tool in ninja cmake unifdef; do
 done
 cd checkouts/UniXNU
 set -euo pipefail
+if ! xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/null >/dev/null 2>&1; then
+  # Only filter a diagnostic suppression that this Xcode driver cannot parse.
+  export CCC_OVERRIDE_OPTIONS='#x-Wno-unused-but-set-global'
+  xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/null
+fi
 ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
 ./unixnu build kernel -D ../UniXNU-iceland --uefi ../uefi-iceland --skip-prelink -j "$(sysctl -n hw.ncpu)"
 """
