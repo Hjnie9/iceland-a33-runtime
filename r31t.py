@@ -53,7 +53,7 @@ cp ../../iceland-smp-affinity2.patch patches/xnu-12377/
 echo iceland-smp-affinity2.patch >> patches/xnu-12377/series
 git add -- patches/xnu-12377/iceland-smp-affinity2.patch patches/xnu-12377/series
 test "$(git diff --cached --name-only | wc -l | tr -d ' ')" = 3
-echo '049f30baecb315327ccd3224d0b8e2389dd8ad1b5ebb04e1d08e7c09f4227611  package/build-iceland-adreno840.py' | shasum -a 256 -c -
+echo 'ef3ecbe125eb0fc5ede40b965f79fe2a1294dfbd65eb25b610f24cc25f91455c  package/build-iceland-adreno840.py' | shasum -a 256 -c -
 echo '11040e876736434bf14fad1f70771d60b611decf5601b91b136784c74be53254  patches/xnu-12377/iceland-smp-affinity2.patch' | shasum -a 256 -c -
 git diff --cached --stat"""
 host=r"""set -euo pipefail
