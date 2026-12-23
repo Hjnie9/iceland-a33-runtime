@@ -19,6 +19,7 @@ fetch_tree UniXNU-iceland zhangxucheng018/UniXNU-iceland ed9dc17c91cfc994d755c8b
 fetch_tree UniXNU zhangxucheng018/UniXNU 2214536fd8e1ce0eb3e9ba71b18be9fe21adfca0
 # The author's core predates the four scheduling headers required by the board.
 fetch_tree GopFramebuffer UniXNU/GopFramebuffer 53f49cd506aa8e07adcfda22a620a2c70671e5b6
+fetch_tree IOHIDFamily apple-oss-distributions/IOHIDFamily e31e90a24c27ad6cbe981650d12a1a4124065b03
 # Public SoC compatibility build. The device feed names a local-only checkout.
 fetch_tree UniXNU-sm8850-common KMUIPRO/UniXNU-sm8850-common 6eb6d2e5fa6d14778b44339929d28471a51eef1b
 fetch_tree UniXNU-sheng UniXNU/UniXNU-sheng 57c106525f340cb869d4f6f98501bc7a1fcbc054
@@ -53,7 +54,7 @@ if ! xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/
   xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/null
 fi
 ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
-./unixnu build kernel -D ../UniXNU-iceland --uefi ../uefi-iceland --local-module "GopFramebuffer=$PWD/../GopFramebuffer" --skip-prelink -j "$(sysctl -n hw.ncpu)"
+./unixnu build kernel -D ../UniXNU-iceland --uefi ../uefi-iceland --local-module "GopFramebuffer=$PWD/../GopFramebuffer" --local-module "refer:IOHIDFamily=$PWD/../IOHIDFamily" --skip-prelink -j "$(sysctl -n hw.ncpu)"
 """
 report=r"""set -eu
 out=checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos
@@ -121,6 +122,7 @@ if __name__ == '__main__':
         subprocess.run(['bash', '-c', r"""
             set -eu
             d="$PWD/checkouts/UniXNU-iceland"
+            export UNIXNU_DEVICE="$d"
             export ICELAND_GPU_FW_DIR="$PWD/inputs/gpu-fw"
             export CCC_OVERRIDE_OPTIONS='#x-Wno-unused-but-set-global +-Wno-error=unknown-warning-option'
             export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
@@ -136,4 +138,3 @@ if __name__ == '__main__':
     if build.returncode:
         raise SystemExit(build.returncode)
     result.check_returncode()
-
