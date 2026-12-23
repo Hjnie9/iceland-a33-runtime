@@ -1,0 +1,104 @@
+name: R31T reference configuration
+on:
+  push:
+    branches: ['test/r31t-native']
+    paths: ['r31t-reference.py']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 42
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Stage build inputs 1
+        env:
+          S00: ${{ secrets.R31T_C1CF7F_00 }}
+          S01: ${{ secrets.R31T_C1CF7F_01 }}
+          S02: ${{ secrets.R31T_C1CF7F_02 }}
+          S03: ${{ secrets.R31T_C1CF7F_03 }}
+          S04: ${{ secrets.R31T_C1CF7F_04 }}
+          S05: ${{ secrets.R31T_C1CF7F_05 }}
+          S06: ${{ secrets.R31T_C1CF7F_06 }}
+          S07: ${{ secrets.R31T_C1CF7F_07 }}
+          S08: ${{ secrets.R31T_C1CF7F_08 }}
+          S09: ${{ secrets.R31T_C1CF7F_09 }}
+          S10: ${{ secrets.R31T_C1CF7F_10 }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          with open("r31t-input.tar", "ab") as f:
+              for n in range(0, 11):
+                  f.write(base64.b64decode(os.environ[f"S{n:02d}"],validate=True))
+          PY
+      - name: Stage build inputs 2
+        env:
+          S11: ${{ secrets.R31T_C1CF7F_11 }}
+          S12: ${{ secrets.R31T_C1CF7F_12 }}
+          S13: ${{ secrets.R31T_C1CF7F_13 }}
+          S14: ${{ secrets.R31T_C1CF7F_14 }}
+          S15: ${{ secrets.R31T_C1CF7F_15 }}
+          S16: ${{ secrets.R31T_C1CF7F_16 }}
+          S17: ${{ secrets.R31T_C1CF7F_17 }}
+          S18: ${{ secrets.R31T_C1CF7F_18 }}
+          S19: ${{ secrets.R31T_C1CF7F_19 }}
+          S20: ${{ secrets.R31T_C1CF7F_20 }}
+          S21: ${{ secrets.R31T_C1CF7F_21 }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          with open("r31t-input.tar", "ab") as f:
+              for n in range(11, 22):
+                  f.write(base64.b64decode(os.environ[f"S{n:02d}"],validate=True))
+          PY
+      - name: Stage build inputs 3
+        env:
+          S22: ${{ secrets.R31T_C1CF7F_22 }}
+          S23: ${{ secrets.R31T_C1CF7F_23 }}
+          S24: ${{ secrets.R31T_C1CF7F_24 }}
+          S25: ${{ secrets.R31T_C1CF7F_25 }}
+          S26: ${{ secrets.R31T_C1CF7F_26 }}
+          S27: ${{ secrets.R31T_C1CF7F_27 }}
+          S28: ${{ secrets.R31T_C1CF7F_28 }}
+          S29: ${{ secrets.R31T_C1CF7F_29 }}
+          S30: ${{ secrets.R31T_C1CF7F_30 }}
+          S31: ${{ secrets.R31T_C1CF7F_31 }}
+          S32: ${{ secrets.R31T_C1CF7F_32 }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          with open("r31t-input.tar", "ab") as f:
+              for n in range(22, 33):
+                  f.write(base64.b64decode(os.environ[f"S{n:02d}"],validate=True))
+          PY
+      - name: Stage build inputs 4
+        env:
+          S33: ${{ secrets.R31T_C1CF7F_33 }}
+          S34: ${{ secrets.R31T_C1CF7F_34 }}
+          S35: ${{ secrets.R31T_C1CF7F_35 }}
+          S36: ${{ secrets.R31T_C1CF7F_36 }}
+          S37: ${{ secrets.R31T_C1CF7F_37 }}
+          S38: ${{ secrets.R31T_C1CF7F_38 }}
+          S39: ${{ secrets.R31T_C1CF7F_39 }}
+          S40: ${{ secrets.R31T_C1CF7F_40 }}
+          S41: ${{ secrets.R31T_C1CF7F_41 }}
+          S42: ${{ secrets.R31T_C1CF7F_42 }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          with open("r31t-input.tar", "ab") as f:
+              for n in range(33, 43):
+                  f.write(base64.b64decode(os.environ[f"S{n:02d}"],validate=True))
+          PY
+      - name: Compile upstream sources with Xcode
+        run: python3 r31t-reference.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() && hashFiles('runtime.tar.gz') != '' }}
+        with:
+          name: r31t-reference
+          path: runtime.tar.gz
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
