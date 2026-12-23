@@ -1,0 +1,203 @@
+diff --git a/package/audio/IcelandAudioProbe.cpp b/package/audio/IcelandAudioProbe.cpp
+--- a/package/audio/IcelandAudioProbe.cpp
++++ b/package/audio/IcelandAudioProbe.cpp
+@@ -6,6 +6,11 @@
+ //   - macOS 27.3 CoreAudio IOKit service (ShengAudio / ShengAudioService.cpp -> ShengAudio.driver HAL)
+ // Gunyah EL2 safe: ZERO apps-smmu@15000000 global register writes!
+ #include <IOKit/IOLib.h>
++#include <IOKit/IORegistryEntry.h>
++#include <libkern/c++/OSArray.h>
++#include <libkern/c++/OSBoolean.h>
++#include <libkern/c++/OSDictionary.h>
++#include <libkern/c++/OSNumber.h>
+ #include <IOKit/IODeviceMemory.h>
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+ #include <IOKit/IOMemoryDescriptor.h>
+@@ -79,14 +84,6 @@
+ 
+ constexpr uint32_t kSclCounters = (5u << 20) | (11u << 10) | 22u;
+ constexpr uint32_t kClkCfg      = (2u << 4) | 1u;
+-
+-// 64-sample 750 Hz sine table (48 kHz / 64 = 750 Hz) for gentle boot verification tone
+-[[maybe_unused]] constexpr int16_t kSine[64] = {
+-        0,  3212,  6393,  9512, 12539, 15446, 18204, 20787, 23170, 25329, 27245, 28898, 30273, 31356, 32137, 32609,
+-    32767, 32609, 32137, 31356, 30273, 28898, 27245, 25329, 23170, 20787, 18204, 15446, 12539,  9512,  6393,  3212,
+-        0, -3212, -6393, -9512,-12539,-15446,-18204,-20787,-23170,-25329,-27245,-28898,-30273,-31356,-32137,-32609,
+-   -32767,-32609,-32137,-31356,-30273,-28898,-27245,-25329,-23170,-20787,-18204,-15446,-12539, -9512, -6393, -3212,
+-};
+ 
+ struct Region { OSSharedPtr<IOMemoryMap> keep; uintptr_t va = 0; };
+ bool mapRegion(uint64_t phys, uint64_t len, Region &r, IOOptionBits cache = kIOMapInhibitCache) {
+@@ -136,7 +133,7 @@
+     volatile uint32_t sleepReq;
+     bool graphReady;
+     bool running;
+-    bool tone;
++    bool speakerUnlocked;
+     bool ampsPowered;
+     bool micGraphReady;
+     bool micRunning;
+@@ -570,7 +567,7 @@
+ }
+ 
+ void syncPlayback(AudioCtx *a) {
+-    if (!a->ctl || a->tone) return;
++    if (!a->ctl) return;
+     const uint64_t now = framesNow(a), played = a->donePeriod - a->firstPeriod;
+     const int64_t lead = (int64_t)(a->nextPeriod * kPeriodFrames) - (int64_t)now;
+     if (played < 2u * kInFlight) return;
+@@ -784,7 +781,7 @@
+     if (head < kPeriodFrames) {
+         memcpy(tmp + head * kChannels, a->outSamples, (kPeriodFrames - head) * kChannels * sizeof(int16_t));
+     }
+-    if (!a->tone && a->ctl) {
++    if (a->ctl) {
+         memset(a->outSamples + at * kChannels, 0, head * kChannels * sizeof(int16_t));
+         if (head < kPeriodFrames) memset(a->outSamples, 0, (kPeriodFrames - head) * kChannels * sizeof(int16_t));
+         uint64_t recent = 0;
+@@ -818,7 +815,34 @@
+     return true;
+ }
+ 
++// Keep the built-in amps off during boot even if CoreAudio opens the device.
++// Observe the same two booleans as IOService::updateConsoleUsers. Ignore the
++// login window's system session. No console values are logged or retained.
++bool desktopLoginComplete() {
++    IORegistryEntry *root = IORegistryEntry::getRegistryRoot();
++    if (!root) return false;
++    OSObject *value = root->copyProperty("IOConsoleUsers");
++    OSArray *users = OSDynamicCast(OSArray, value);
++    bool ready = false;
++    if (users) {
++        for (unsigned i = 0; i < users->getCount(); ++i) {
++            OSDictionary *session = OSDynamicCast(OSDictionary, users->getObject(i));
++            if (!session) continue;
++            OSNumber *uid = OSDynamicCast(OSNumber, session->getObject("kCGSSessionUserIDKey"));
++            if (uid && uid->unsigned32BitValue() >= 500u &&
++                session->getObject("kCGSSessionOnConsoleKey") == kOSBooleanTrue &&
++                session->getObject("kCGSessionLoginDoneKey") == kOSBooleanTrue) {
++                ready = true;
++                break;
++            }
++        }
++    }
++    if (value) value->release();
++    return ready;
++}
++
+ void startOutput(AudioCtx *a) {
++    if (!__atomic_load_n(&a->speakerUnlocked, __ATOMIC_ACQUIRE)) return;
+     if (a->running || !a->graphReady) return;
+     // Drain any stale WRITE_DONE packets from a previous run so inFlight is exact
+     {
+@@ -870,7 +894,7 @@
+     }
+     a->inFlight = 0;
+     // Clear stale ring samples only when idle (never inside startOutput where coreaudiod is already writing!)
+-    if (!a->tone && a->outSamples && (__atomic_load_n(&a->want, __ATOMIC_ACQUIRE) & ShengAudioOutputRunning) == 0u) {
++    if (a->outSamples && (__atomic_load_n(&a->want, __ATOMIC_ACQUIRE) & ShengAudioOutputRunning) == 0u) {
+         memset(a->outSamples, 0, kRingFrames * kChannels * sizeof(int16_t));
+     }
+     __atomic_and_fetch(&a->ctl->state, ~ShengAudioOutputRunning, __ATOMIC_ACQ_REL);
+@@ -1220,79 +1244,7 @@
+                 native_audio_stats[0] = 56;
+                 if (smmuOk) {
+                     a->graphReady = true;
+-                    // Log factory POR registers of amp 0 before powering up, then run 450 ms gentle 750 Hz chime!
+-                    if (native_audio_stats[6]) {
+-                        uint16_t p00=0, p01=0, p02=0, p04=0, p20=0, p21=0, p22=0;
+-                        (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x00u, &p00);
+-                        (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x01u, &p01);
+-                        (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x02u, &p02);
+-                        (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x04u, &p04);
+-                        (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x20u, &p20);
+-                        (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x21u, &p21);
+-                        (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x22u, &p22);
+-                        iceland_power_log("iceland-audio: TFA0 POR r00=%04x r01=%04x r02=%04x r04=%04x r20=%04x r21=%04x r22=%04x\n",
+-                                          p00, p01, p02, p04, p20, p21, p22);
+-                    }
+-                    if (a->outSamples) {
+-                        for (uint32_t i = 0; i < kRingFrames; ++i) {
+-                            const int16_t s = (int16_t)(kSine[i & 63u] / 4);
+-                            a->outSamples[i * 2u + 0u] = s;
+-                            a->outSamples[i * 2u + 1u] = s;
+-                        }
+-                    }
+-                    a->tone = true;
+-                    startOutput(a);
+-                    const uint64_t endTone = nowMs() + 450ULL;
+-                    while (nowMs() < endTone) {
+-                        ArAnswer ans;
+-                        if (nextAnswer(a, ans, 40u)) handleAnswer(a, ans);
+-                    }
+-                    // Read live TFA9866 status + physical GPIO122(SCK)/123(D0)/124(D1)/125(WS) toggles while streaming!
+-                    uint32_t sckT = 0, wsT = 0, d0T = 0, d1T = 0, cfg122 = 0, cfg125 = 0;
+-                    {
+-                        Region pSck, pD0, pD1, pWs;
+-                        if (mapRegion(kTlmm + 122ULL * 0x1000ULL, 0x1000, pSck) &&
+-                            mapRegion(kTlmm + 123ULL * 0x1000ULL, 0x1000, pD0) &&
+-                            mapRegion(kTlmm + 124ULL * 0x1000ULL, 0x1000, pD1) &&
+-                            mapRegion(kTlmm + 125ULL * 0x1000ULL, 0x1000, pWs)) {
+-                            cfg122 = rd32(pSck.va, 0u);
+-                            cfg125 = rd32(pWs.va,  0u);
+-                            uint32_t prevS = rd32(pSck.va, 4u) & 1u;
+-                            uint32_t prev0 = rd32(pD0.va,  4u) & 1u;
+-                            uint32_t prev1 = rd32(pD1.va,  4u) & 1u;
+-                            uint32_t prevW = rd32(pWs.va,  4u) & 1u;
+-                            for (unsigned k = 0; k < 512u; ++k) {
+-                                uint32_t curS = rd32(pSck.va, 4u) & 1u;
+-                                uint32_t cur0 = rd32(pD0.va,  4u) & 1u;
+-                                uint32_t cur1 = rd32(pD1.va,  4u) & 1u;
+-                                uint32_t curW = rd32(pWs.va,  4u) & 1u;
+-                                if (curS != prevS) { sckT++; prevS = curS; }
+-                                if (cur0 != prev0) { d0T++;  prev0 = cur0; }
+-                                if (cur1 != prev1) { d1T++;  prev1 = cur1; }
+-                                if (curW != prevW) { wsT++;  prevW = curW; }
+-                                IODelay(1);
+-                            }
+-                        }
+-                    }
+-                    uint16_t liveSt0[ICELAND_TFA_AMPS] = {}, liveSt1[ICELAND_TFA_AMPS] = {};
+-                    uint16_t sys0 = 0, clk0 = 0, man0 = 0, tdm0 = 0, tdm1 = 0;
+-                    for (unsigned i = 0; i < ICELAND_TFA_AMPS; ++i) {
+-                        (void)tfaRegRead16(a, iceland_tfa_amps[i].bus, iceland_tfa_amps[i].addr, 0x10u, &liveSt0[i]);
+-                        (void)tfaRegRead16(a, iceland_tfa_amps[i].bus, iceland_tfa_amps[i].addr, 0x11u, &liveSt1[i]);
+-                    }
+-                    (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x12u, &man0);
+-                    (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x00u, &sys0);
+-                    (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x04u, &clk0);
+-                    (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x12u, &man0);
+-                    (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x20u, &tdm0);
+-                    (void)tfaRegRead16(a, iceland_tfa_amps[0].bus, iceland_tfa_amps[0].addr, 0x21u, &tdm1);
+-                    iceland_power_log("iceland-audio: LIVE PLAYBACK TEST wrSent=%d wrDone=%d st=0x%x sckT=%u wsT=%u d0T=%u d1T=%u cfg=(%x,%x) r00=%04x r04=%04x man0=%04x tdm=(%04x,%04x) st0=%04x st1=(%04x,%04x,%04x,%04x,%04x,%04x)\n",
+-                          native_audio_stats[4], native_audio_stats[5], native_audio_stats[1],
+-                          sckT, wsT, d0T, d1T, cfg122, cfg125, sys0, clk0, man0, tdm0, tdm1, liveSt0[0],
+-                          liveSt1[0], liveSt1[1], liveSt1[2], liveSt1[3], liveSt1[4], liveSt1[5]);
+-                    stopOutput(a);
+-                    a->tone = false;
+-                    if (a->outSamples) memset(a->outSamples, 0, kRingFrames * kChannels * sizeof(int16_t));
++                    // No boot tone or output test. The service loop starts real playback only.
+                     // Open bottom microphone capture path (WCD9395 + swr2 + TX_CODEC_DMA_TX_3 -> inRing)
+                     a->micGraphReady = openMicGraph(a);
+                 }
+@@ -1303,6 +1255,7 @@
+     }
+     native_audio_stats[0] = 60;
+ 
++    iceland_power_log("iceland-audio: quiet boot, speakers gated until console login\n");
+     // 5. Real-time CoreAudio HAL service loop (full-duplex playback + microphone capture)
+     uint64_t lastDiagMs = nowMs();
+     for (;;) {
+@@ -1384,6 +1337,12 @@
+ extern "C" int sheng_audio_request(uint32_t selector) {
+     if (!gAudio) return -1;
+     if (selector == ShengAudioStartOutput) {
++        // Discard pre-login starts. Never queue them for replay at login.
++        if (!__atomic_load_n(&gAudio->speakerUnlocked, __ATOMIC_ACQUIRE)) {
++            if (!desktopLoginComplete()) return 0;
++            __atomic_store_n(&gAudio->speakerUnlocked, true, __ATOMIC_RELEASE);
++            iceland_power_log("iceland-audio: first playback request after console login\n");
++        }
+         __atomic_fetch_or(&gAudio->want, ShengAudioOutputRunning, __ATOMIC_RELEASE);
+         native_audio_stats[14] = native_audio_stats[14] + 1;
+         if (gAudio->rxLock) IOLockWakeup(gAudio->rxLock, &gAudio->rxCount, false);

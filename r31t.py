@@ -1,4 +1,4 @@
-"""R31T-STACK. Use the pinned sheng stack allocation patch with the R31T-SMMU fixes."""
+"""R31T-QUIET. Suppress all boot audio and enable the built-in speakers only after console login."""
 from pathlib import Path
 import hashlib
 import json
@@ -58,6 +58,8 @@ test "$(git -C UniXNU/drivers/Adreno740 rev-parse HEAD)" = a8a41de8c65c903887083
 grep -F nudgePreemptYield UniXNU/drivers/Adreno740/NativeAdrenoRing.h
 cd UniXNU-iceland
 git apply --index ../../r31t-smmu-abi.patch
+git apply --index ../../r31t-quiet.patch
+echo 'aa86c99a5e86f7b116d88e0ab59fd4878a177cfbf4fe860b772c1568244eb9a0  package/audio/IcelandAudioProbe.cpp' | shasum -a 256 -c -
 cp ../../iceland-smp-affinity2.patch patches/xnu-12377/
 echo iceland-smp-affinity2.patch >> patches/xnu-12377/series
 # Take only stack.c from the sheng checkout already pinned above. Its XNU hunk
@@ -79,10 +81,10 @@ board.write_bytes(old.replace(prefix,b'+/* stack.c publishes the actual kernel s
 (root / 'iceland-stack-align.patch').write_bytes(hunk)
 with (root / 'series').open('a') as out:
     out.write('iceland-stack-align.patch\n')
-print('R31T-STACK sheng stack.c patch staged', flush=True)
+print('R31T-QUIET sheng stack.c patch staged', flush=True)
 STACKPATCH
 git add -- patches/xnu-12377/iceland-smp-affinity2.patch patches/xnu-12377/series patches/xnu-12377/iceland-stack-align.patch patches/xnu-12377/iceland-board-ufs-pac.patch
-test "$(git diff --cached --name-only | wc -l | tr -d ' ')" = 5
+test "$(git diff --cached --name-only | wc -l | tr -d ' ')" = 6
 echo 'ef3ecbe125eb0fc5ede40b965f79fe2a1294dfbd65eb25b610f24cc25f91455c  package/build-iceland-adreno840.py' | shasum -a 256 -c -
 echo '11040e876736434bf14fad1f70771d60b611decf5601b91b136784c74be53254  patches/xnu-12377/iceland-smp-affinity2.patch' | shasum -a 256 -c -
 git diff --cached --stat"""
@@ -168,7 +170,7 @@ if test -d "$out/logs"; then
 fi
 # The CPU, SMMU and stack changes were staged before defconfig.
 git -C checkouts/UniXNU-iceland diff --exit-code --stat
-test "$(git -C checkouts/UniXNU-iceland diff --cached --name-only | wc -l | tr -d ' ')" = 5
+test "$(git -C checkouts/UniXNU-iceland diff --cached --name-only | wc -l | tr -d ' ')" = 6
 test "$(git -C checkouts/UniXNU/drivers/ArmCpu rev-parse HEAD)" = 60d4145b8f8816ecc006362189d57dea6afe65ab
 test "$(git -C checkouts/UniXNU/drivers/Adreno740 rev-parse HEAD)" = a8a41de8c65c903887083ad7e02ef2b69ab8cbde
 test "$(git -C checkouts/UniXNU-sheng/drivers/Ath12kWifi rev-parse HEAD)" = f087c7ddac07e945f20d199dbaf6c95c6db3346a"""
