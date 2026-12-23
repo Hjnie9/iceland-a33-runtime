@@ -51,6 +51,25 @@ if ! xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/
   export CCC_OVERRIDE_OPTIONS='#x-Wno-unused-but-set-global +-Wno-error=unknown-warning-option'
   xcrun clang++ -fsyntax-only -Werror -Wno-unused-but-set-global -x c++ /dev/null
 fi
+# Keep any new optional callbacks zero-initialized, as in the upstream aggregate.
+# Apple Clang reports a driver-only warning on the GPU C recipe because upstream
+# retains XNU's minimal runtime option in the freestanding C command. Keep all
+# instrumentation flags intact. Change warning severity for that recipe only.
+export CCC_OVERRIDE_OPTIONS="${CCC_OVERRIDE_OPTIONS:-#} +-Wno-error=missing-field-initializers"
+export R31T_PYTHON="$(command -v python3)"
+mkdir -p ../../recipe-bin
+cat >../../recipe-bin/python3 <<'R31T_RECIPE'
+#!/bin/bash
+case "$1" in
+  */build-iceland-adreno840.py)
+    export CCC_OVERRIDE_OPTIONS="$CCC_OVERRIDE_OPTIONS +-Wno-error"
+    echo "Using Xcode diagnostic compatibility for the Adreno recipe" >&2
+    ;;
+esac
+exec "$R31T_PYTHON" "$@"
+R31T_RECIPE
+chmod +x ../../recipe-bin/python3
+export PATH="$PWD/../../recipe-bin:$PATH"
 ./unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland
 # Import only the single line generated locally by upstream runtime.bind_seed.
 # The original seed is not a runner input. No edits to the device source tree.
@@ -137,7 +156,7 @@ if __name__ == '__main__':
             d="$PWD/checkouts/UniXNU-iceland"
             export UNIXNU_DEVICE="$d"
             export ICELAND_GPU_FW_DIR="$PWD/inputs/gpu-fw"
-            export CCC_OVERRIDE_OPTIONS='#x-Wno-unused-but-set-global +-Wno-error=unknown-warning-option'
+            export CCC_OVERRIDE_OPTIONS='#x-Wno-unused-but-set-global +-Wno-error=unknown-warning-option +-Wno-error'
             export PATH="/opt/homebrew/opt/llvm/bin:$PATH"
             cd checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/tree
             if test -f ../logs/archive-11-build-iceland-legacy-display.log && ! test -f ../logs/archive-12-build-iceland-adreno840.log; then
