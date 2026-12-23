@@ -57,10 +57,10 @@ echo '049f30baecb315327ccd3224d0b8e2389dd8ad1b5ebb04e1d08e7c09f4227611  package/
 echo '11040e876736434bf14fad1f70771d60b611decf5601b91b136784c74be53254  patches/xnu-12377/iceland-smp-affinity2.patch' | shasum -a 256 -c -
 git diff --cached --stat"""
 host=r"""set -euo pipefail
-if test -d /Applications/Xcode_26.6.app; then
-  export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
-  echo "Using $DEVELOPER_DIR"
-fi
+# Keep the same Xcode toolchain when cross-compiling arm64e on an Intel runner.
+test -d /Applications/Xcode_26.6.app
+export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+echo "Using $DEVELOPER_DIR"
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
 python3 -V
