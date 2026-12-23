@@ -1,4 +1,4 @@
-"""R31T-SMMU. Rebuild with the CPU affinity fix and the arm64e kernel callback ABI."""
+"""R31T-STACK. Use the pinned sheng stack allocation patch with the R31T-SMMU fixes."""
 from pathlib import Path
 import hashlib
 import json
@@ -60,8 +60,29 @@ cd UniXNU-iceland
 git apply --index ../../r31t-smmu-abi.patch
 cp ../../iceland-smp-affinity2.patch patches/xnu-12377/
 echo iceland-smp-affinity2.patch >> patches/xnu-12377/series
-git add -- patches/xnu-12377/iceland-smp-affinity2.patch patches/xnu-12377/series
-test "$(git diff --cached --name-only | wc -l | tr -d ' ')" = 3
+# Take only stack.c from the sheng checkout already pinned above. Its XNU hunk
+# owns the stack alignment variable, so remove the board's duplicate definition.
+python3 - <<'STACKPATCH'
+from pathlib import Path
+import hashlib
+root = Path('patches/xnu-12377')
+source = (Path('../UniXNU-sheng') / root / 'zzzz-sheng-ipados27-bringup.patch').read_bytes()
+start = source.index(b'diff --git a/osfmk/kern/stack.c b/osfmk/kern/stack.c')
+hunk = source[start:source.index(b'diff --git ', start+12)]
+assert hashlib.sha256(hunk).hexdigest() == 'b2840ab711b1f88b60db4f51711765a60c5432b684f5d1e6c213193fef95209c'
+board = root / 'iceland-board-ufs-pac.patch'
+old = board.read_bytes()
+assert hashlib.sha256(old).hexdigest() == '328c0f60218e9ad375d1f3f9d6d80943ecd955ef8e14058975aa24841115ee80'
+prefix = b'+const unsigned int unixnu_kernel_stack_shift = 14;'
+assert old.count(prefix) == 1
+board.write_bytes(old.replace(prefix,b'+/* stack.c publishes the actual kernel stack allocation alignment. */'))
+(root / 'iceland-stack-align.patch').write_bytes(hunk)
+with (root / 'series').open('a') as out:
+    out.write('iceland-stack-align.patch\n')
+print('R31T-STACK sheng stack.c patch staged', flush=True)
+STACKPATCH
+git add -- patches/xnu-12377/iceland-smp-affinity2.patch patches/xnu-12377/series patches/xnu-12377/iceland-stack-align.patch patches/xnu-12377/iceland-board-ufs-pac.patch
+test "$(git diff --cached --name-only | wc -l | tr -d ' ')" = 5
 echo 'ef3ecbe125eb0fc5ede40b965f79fe2a1294dfbd65eb25b610f24cc25f91455c  package/build-iceland-adreno840.py' | shasum -a 256 -c -
 echo '11040e876736434bf14fad1f70771d60b611decf5601b91b136784c74be53254  patches/xnu-12377/iceland-smp-affinity2.patch' | shasum -a 256 -c -
 git diff --cached --stat"""
@@ -145,9 +166,9 @@ if test -d "$out/logs"; then
   find "$out/tree/build" -name '*.o' | wc -l
   find "$out/tree/build" -name 'lib*.a' | head -n 30
 fi
-# The two intentional build fixes were staged before defconfig.
+# The CPU, SMMU and stack changes were staged before defconfig.
 git -C checkouts/UniXNU-iceland diff --exit-code --stat
-test "$(git -C checkouts/UniXNU-iceland diff --cached --name-only | wc -l | tr -d ' ')" = 3
+test "$(git -C checkouts/UniXNU-iceland diff --cached --name-only | wc -l | tr -d ' ')" = 5
 test "$(git -C checkouts/UniXNU/drivers/ArmCpu rev-parse HEAD)" = 60d4145b8f8816ecc006362189d57dea6afe65ab
 test "$(git -C checkouts/UniXNU/drivers/Adreno740 rev-parse HEAD)" = a8a41de8c65c903887083ad7e02ef2b69ab8cbde
 test "$(git -C checkouts/UniXNU-sheng/drivers/Ath12kWifi rev-parse HEAD)" = f087c7ddac07e945f20d199dbaf6c95c6db3346a"""
