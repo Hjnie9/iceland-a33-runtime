@@ -16,9 +16,11 @@ git init -q core
 git -C core fetch -q --no-tags --depth 1 https://github.com/zhangxucheng018/UniXNU.git '''+revision+'''
 git -C core checkout -q --detach FETCH_HEAD
 git -C core submodule update --init --recursive --depth 1 --jobs 4
-for pkg in llvm bison flex glslang ninja pkgconf; do
+for pkg in llvm bison flex glslang ninja pkgconf shaderc spirv-tools; do
   if ! brew list --versions "$pkg" >/dev/null; then brew install "$pkg"; fi
 done
+glslc --version
+spirv-val --version
 rustup toolchain install 1.98.0 --profile minimal --component rust-src
 cargo +1.98.0 --version
 ''')
