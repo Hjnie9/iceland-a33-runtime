@@ -8,9 +8,18 @@ import tarfile
 fetch=r"""set -euo pipefail
 mkdir checkouts
 cd checkouts
+git_retry() {
+  local delay
+  for delay in 3 8 15; do
+    if git "$@"; then return 0; fi
+    echo "Retrying source transfer in $delay seconds" >&2
+    sleep "$delay"
+  done
+  git "$@"
+}
 fetch_tree() {
   git init -q "$1"
-  git -C "$1" fetch -q --depth=1 --no-tags "https://github.com/$2.git" "$3"
+  git_retry -C "$1" fetch -q --depth=1 --no-tags "https://github.com/$2.git" "$3"
   git -C "$1" checkout -q --detach FETCH_HEAD
   test "$(git -C "$1" rev-parse HEAD)" = "$3"
   echo "$1 $3"
@@ -24,25 +33,25 @@ fetch_tree IOHIDFamily apple-oss-distributions/IOHIDFamily e31e90a24c27ad6cbe981
 fetch_tree UniXNU-sm8850-common KMUIPRO/UniXNU-sm8850-common 6eb6d2e5fa6d14778b44339929d28471a51eef1b
 fetch_tree UniXNU-sheng UniXNU/UniXNU-sheng 57c106525f340cb869d4f6f98501bc7a1fcbc054
 fetch_tree uefi-iceland KMUIPRO/uefi-iceland 8af5865329ce3cb811192975bac5ffb09ed0efcc
-git -C UniXNU submodule update --init --recursive --depth 1 --jobs 4
-git -C UniXNU-sheng submodule update --init --depth 1 --jobs 4
+git_retry -C UniXNU submodule update --init --recursive --depth 1 --jobs 4
+git_retry -C UniXNU-sheng submodule update --init --depth 1 --jobs 4
 # Use the last upstream scan layout that fits Iceland's request. The
 # current sheng version reads 128 records and trips the board's static_assert.
-git -C UniXNU-sheng fetch -q --no-tags --depth=1 https://github.com/UniXNU/UniXNU-sheng.git a8809a761b5286da0d5fc698b43e1ea4090cfeaf
+git_retry -C UniXNU-sheng fetch -q --no-tags --depth=1 https://github.com/UniXNU/UniXNU-sheng.git a8809a761b5286da0d5fc698b43e1ea4090cfeaf
 git -C UniXNU-sheng show FETCH_HEAD:package/WifiScan.h > UniXNU-sheng/package/WifiScan.h
 test "$(git hash-object UniXNU-sheng/package/WifiScan.h)" = 2460cc0d64287b0bb3f35bec983c40b45aacd16a
 # Use the matching upstream ABI for the prebuilt driver objects and network adapter.
-git -C UniXNU-sheng/drivers/Ath12kWifi fetch -q --no-tags --depth=1 https://github.com/UniXNU/Ath12kWifi.git f087c7ddac07e945f20d199dbaf6c95c6db3346a
+git_retry -C UniXNU-sheng/drivers/Ath12kWifi fetch -q --no-tags --depth=1 https://github.com/UniXNU/Ath12kWifi.git f087c7ddac07e945f20d199dbaf6c95c6db3346a
 git -C UniXNU-sheng/drivers/Ath12kWifi checkout -q --detach FETCH_HEAD
 git -C UniXNU-sheng config --local submodule.drivers/Ath12kWifi.update none
 grep '^#define NW_WIFI_SCAN_FREQUENCIES_MAX 32' UniXNU-sheng/drivers/Ath12kWifi/include/nw_abi.h
 # The board uses ArmCpu's 56-byte sleep contract and implements the XNU sleep hook.
-git -C UniXNU/drivers/ArmCpu fetch -q --no-tags --depth=1 https://github.com/UniXNU/ArmCpu.git 60d4145b8f8816ecc006362189d57dea6afe65ab
+git_retry -C UniXNU/drivers/ArmCpu fetch -q --no-tags --depth=1 https://github.com/UniXNU/ArmCpu.git 60d4145b8f8816ecc006362189d57dea6afe65ab
 git -C UniXNU/drivers/ArmCpu checkout -q --detach FETCH_HEAD
 git -C UniXNU config --local submodule.drivers/ArmCpu.update none
 grep -F 'ARMCPU_SLEEP_BOARD_SIZE 56u' UniXNU/drivers/ArmCpu/ArmCpuSleep.h
 # Pin the last upstream Adreno with nudgePreemptYield before the Sheng-only sched hook.
-git -C UniXNU/drivers/Adreno740 fetch -q --no-tags --depth=1 https://github.com/UniXNU/Adreno740.git a8a41de8c65c903887083ad7e02ef2b69ab8cbde
+git_retry -C UniXNU/drivers/Adreno740 fetch -q --no-tags --depth=1 https://github.com/UniXNU/Adreno740.git a8a41de8c65c903887083ad7e02ef2b69ab8cbde
 git -C UniXNU/drivers/Adreno740 checkout -q --detach FETCH_HEAD
 git -C UniXNU config --local submodule.drivers/Adreno740.update none
 test "$(git -C UniXNU/drivers/Adreno740 rev-parse HEAD)" = a8a41de8c65c903887083ad7e02ef2b69ab8cbde
